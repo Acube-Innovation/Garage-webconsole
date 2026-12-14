@@ -278,3 +278,6 @@ jinja = {
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
 
+
+# Fix Message-Id built from the site name (@a3_workshop) — M365 silently drops it (same fix as a3-trading).
+make_email_body_message = ["a3_workshop_frontend.email_headers.clean_headers"]

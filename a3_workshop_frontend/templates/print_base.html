@@ -125,9 +125,38 @@
 			padding: 8px 18px; font-weight: 600; cursor: pointer; font-size: 13px; font-family: inherit; }
 		.sigpad .acts button.alt { background: transparent; color: #1f2a44; border: 1px solid #c9ced8; }
 		.sigpad .acts button[disabled] { opacity: .5; cursor: default; }
+		/* Email the print — toolbar button and its compose dialog. Screen only. */
+		.print-toolbar button.mail { display: inline-flex; align-items: center; gap: 7px; }
+		.print-toolbar button.mail svg { width: 16px; height: 16px; }
+		.maildlg-back { position: fixed; inset: 0; background: rgba(16,24,40,.55); z-index: 210;
+			display: none; align-items: center; justify-content: center; padding: 16px; }
+		.maildlg-back.is-open { display: flex; }
+		.maildlg { background: #fff; border-radius: 10px; width: 100%; max-width: 560px;
+			box-shadow: 0 18px 48px rgba(16,24,40,.30); overflow: hidden; }
+		.maildlg h4 { display: flex; align-items: center; gap: 8px; font-size: 12px; text-transform: uppercase;
+			letter-spacing: .05em; color: #003277; padding: 16px 18px 4px; }
+		.maildlg h4 svg { width: 16px; height: 16px; color: #ec2e5d; }
+		.maildlg .att { padding: 0 18px; font-size: 11.5px; color: #5a6478; }
+		.maildlg .fld { padding: 10px 18px 0; }
+		.maildlg label { display: block; font-size: 10px; text-transform: uppercase; color: #8a94a6;
+			letter-spacing: .04em; font-weight: 700; margin-bottom: 4px; }
+		.maildlg input, .maildlg textarea { width: 100%; border: 1px solid #c9ced8; border-radius: 6px;
+			padding: 8px 10px; font: inherit; font-size: 13px; color: #1f2a44; }
+		.maildlg input:focus, .maildlg textarea:focus { outline: none; border-color: #003277; }
+		.maildlg textarea { min-height: 120px; resize: vertical; }
+		.maildlg .hint { font-size: 10.5px; color: #8a94a6; margin-top: 3px; }
+		.maildlg .msg { padding: 10px 18px 0; font-size: 12px; min-height: 18px; }
+		.maildlg .msg.err { color: #c01643; }
+		.maildlg .msg.ok { color: #15803d; font-weight: 600; }
+		.maildlg .acts { display: flex; align-items: center; gap: 10px; padding: 12px 18px 16px; }
+		.maildlg .acts .spacer { flex: 1; }
+		.maildlg .acts button { background: #ec2e5d; color: #fff; border: none; border-radius: 999px;
+			padding: 8px 18px; font-weight: 600; cursor: pointer; font-size: 13px; font-family: inherit; }
+		.maildlg .acts button.alt { background: transparent; color: #1f2a44; border: 1px solid #c9ced8; }
+		.maildlg .acts button[disabled] { opacity: .5; cursor: default; }
 		@media print {
 			body.printdoc { background: #fff; }
-			.print-toolbar, .sigpanel, .sigpad-back { display: none !important; }
+			.print-toolbar, .sigpanel, .sigpad-back, .maildlg-back { display: none !important; }
 			/* @page carries no margin, so the browser has nowhere to print its own
 			   header and footer (the document title and the URL). Left and right
 			   come from the sheet's padding; top and bottom come from the repeating
@@ -145,14 +174,51 @@
 	</style>
 	{% include "templates/includes/client_error_reporter.html" %}
 </head>
-<body class="printdoc">
+<body class="printdoc" data-print-mode="{{ mode or '' }}">
 	{#- Company name comes from the database; the literal is only a last resort for a
 	    site with no Company at all. -#}
 	{%- set company_name = frappe.db.get_default("company") or (frappe.get_all("Company", pluck="name", order_by="creation", limit_page_length=1) or ["Redlines International"])[0] -%}
 	<div class="print-toolbar">
 		<button type="button" onclick="window.print()">Print / Save as PDF</button>
+		{%- if mode and mode not in ("none", "cancelled") %}
+		<button type="button" class="mail" id="mailopen" title="Email this document as a PDF"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>Email</button>
+		{%- endif %}
 		<button type="button" class="alt" onclick="window.close()">Close</button>
 	</div>
+	{%- if mode and mode not in ("none", "cancelled") %}
+	{#- Email this print. The server renders the same page again, turns it into a
+	    PDF and sends it from the default outgoing Email Account; signatures
+	    chosen above go with it. -#}
+	<div class="maildlg-back" id="emaildlg" role="dialog" aria-modal="true" aria-label="Email document">
+		<form class="maildlg" id="mailform" novalidate>
+			<h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>Email document</h4>
+			<div class="att">Attached as PDF: <b id="mailatt">—</b></div>
+			<div class="fld">
+				<label for="mailto">To</label>
+				<input type="text" id="mailto" autocomplete="email" placeholder="customer@example.com">
+				<div class="hint">Separate several addresses with commas.</div>
+			</div>
+			<div class="fld">
+				<label for="mailcc">CC</label>
+				<input type="text" id="mailcc" autocomplete="email">
+			</div>
+			<div class="fld">
+				<label for="mailsubj">Subject</label>
+				<input type="text" id="mailsubj">
+			</div>
+			<div class="fld">
+				<label for="mailbody">Message</label>
+				<textarea id="mailbody"></textarea>
+			</div>
+			<div class="msg" id="mailmsg"></div>
+			<div class="acts">
+				<span class="spacer"></span>
+				<button type="button" class="alt" id="mailcancel">Cancel</button>
+				<button type="submit" id="mailsend">Send</button>
+			</div>
+		</form>
+	</div>
+	{%- endif %}
 	{#- Signature chooser. A page that declares responsibility is worth nothing
 	    unless the signature on it belongs to the person named, so every page that
 	    ends in a signature block hands `sig_slots` to this panel and the operator
@@ -549,6 +615,128 @@
 				Array.prototype.forEach.call(panel.querySelectorAll(".row"), function (row) { row.resetSignature(); });
 			});
 			document.getElementById("sigprint").addEventListener("click", function () { window.print(); });
+		})();
+
+		// Email this print. Only the route and the chosen signatures go to the
+		// server; it renders the page itself, so what is mailed is what is shown.
+		(function () {
+			var back = document.getElementById("emaildlg");
+			var opener = document.getElementById("mailopen");
+			if (!back || !opener) { return; }
+			var form = document.getElementById("mailform");
+			var to = document.getElementById("mailto");
+			var cc = document.getElementById("mailcc");
+			var subj = document.getElementById("mailsubj");
+			var body = document.getElementById("mailbody");
+			var msg = document.getElementById("mailmsg");
+			var sendBtn = document.getElementById("mailsend");
+			var route = window.location.pathname + window.location.search;
+			var title = document.title.replace(/\s*\|\s*Service Center CRM\s*$/, "") || "Document";
+			var defaultsLoaded = false;
+			var sending = false;
+
+			document.getElementById("mailatt").textContent =
+				title.replace(/[^\w\s.-]+/g, "").replace(/\s+/g, " ").trim() + ".pdf";
+
+			function call(method, args) {
+				return fetch("/api/method/a3_workshop_frontend.api.print_email." + method, {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"Accept": "application/json",
+						"X-Frappe-CSRF-Token": window.csrf_token || "",
+					},
+					credentials: "same-origin",
+					body: JSON.stringify(args),
+				}).then(function (r) {
+					return r.json().catch(function () { return {}; }).then(function (data) {
+						if (!r.ok) {
+							// Logged out (e.g. a login on another localhost port replaced this site's cookie).
+							if (r.status === 403 && /not whitelisted|Login to access/.test(data._server_messages || "")) {
+								throw new Error("Your login has expired. Log in again in another tab, then press Send.");
+							}
+							var msgs = [];
+							try { msgs = JSON.parse(data._server_messages || "[]"); } catch (e) { msgs = []; }
+							var first = "";
+							if (msgs.length) {
+								try { first = JSON.parse(msgs[0]).message || ""; } catch (e) { first = msgs[0]; }
+							}
+							// Server messages may carry markup; show them as text.
+							var tmp = document.createElement("div");
+							tmp.innerHTML = first;
+							throw new Error(tmp.textContent || data.exception || "Request failed (" + r.status + ").");
+						}
+						return data.message || {};
+					});
+				});
+			}
+
+			function say(text, kind) {
+				msg.textContent = text || "";
+				msg.className = "msg" + (kind ? " " + kind : "");
+			}
+
+			// The signature marks as they stand on the page right now.
+			function signatures() {
+				var out = {};
+				Array.prototype.forEach.call(document.querySelectorAll("[data-sig-mark]"), function (mark) {
+					var img = mark.querySelector("img");
+					var src = img && img.getAttribute("src");
+					if (src) { out[mark.getAttribute("data-sig-mark")] = src; }
+				});
+				return out;
+			}
+
+			function open() {
+				say("");
+				if (!subj.value) { subj.value = title; }
+				if (!body.value) {
+					body.value = "Dear Customer,\n\nPlease find attached " + title + ".\n\nRegards";
+				}
+				back.classList.add("is-open");
+				to.focus();
+				if (defaultsLoaded) { return; }
+				defaultsLoaded = true;
+				call("get_email_defaults", { route: route }).then(function (d) {
+					if (d.recipients && !to.value) { to.value = d.recipients; }
+				}).catch(function () { /* no suggestion — the user types one */ });
+			}
+			function close() {
+				if (sending) { return; }
+				back.classList.remove("is-open");
+			}
+
+			opener.addEventListener("click", open);
+			document.getElementById("mailcancel").addEventListener("click", close);
+			back.addEventListener("click", function (e) { if (e.target === back) { close(); } });
+			document.addEventListener("keydown", function (e) {
+				if (e.key === "Escape" && back.classList.contains("is-open")) { close(); }
+			});
+
+			form.addEventListener("submit", function (e) {
+				e.preventDefault();
+				if (sending) { return; }
+				if (!to.value.trim()) { say("Enter at least one recipient.", "err"); to.focus(); return; }
+				sending = true;
+				sendBtn.disabled = true;
+				say("Preparing the PDF and sending…");
+				call("send_print", {
+					route: route,
+					recipients: to.value,
+					cc: cc.value,
+					subject: subj.value,
+					message: body.value,
+					signatures: signatures(),
+				}).then(function (res) {
+					say("Sent to " + (res.sent_to || []).join(", ") + ".", "ok");
+					setTimeout(function () { sending = false; close(); }, 1600);
+				}).catch(function (err) {
+					say(err.message || String(err), "err");
+					sending = false;
+				}).then(function () {
+					sendBtn.disabled = false;
+				});
+			});
 		})();
 	</script>
 </body>
